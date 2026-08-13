@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File \"F:\\\\Trading\\\\TradePulse\\\\list_files.ps1\")",
+      "Bash(python scripts/run_all.py --mode full)",
+      "Bash(python -c ' *)",
+      "Bash(python -m src.analytics.master_screen)"
+    ]
+  }
+}
