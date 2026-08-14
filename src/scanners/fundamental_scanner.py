@@ -1,8 +1,13 @@
 """Fundamental scanner: Piotroski F-Score, Magic Formula, Graham Number,
 PEG, ROE, D/E, growth. Outputs a dated CSV.
+
+Fundamental data changes at most quarterly, so this scanner skips itself
+if a report was already generated within the last 30 days (industry
+standard monthly rebalance cadence).
 """
 
 import datetime
+import glob
 import os
 import sys
 
@@ -16,6 +21,9 @@ from src.core.ssl_setup import install_certificate_authority  # noqa: F401
 from src.core.yfinance_utilsR import safe_fetch_ticker_financials
 
 install_certificate_authority()
+
+# Fundamentals change at most quarterly; monthly rebalance is the standard.
+FUNDAMENTAL_SKIP_DAYS = 30
 
 
 def _cache_file_paths(ticker_symbol, today_str):
@@ -283,6 +291,27 @@ def analyze_ticker(ticker):
 
 
 def main():
+    # Skip if a fundamental report was already generated recently (the
+    # underlying data changes at most quarterly; monthly rebalance is standard).
+    now = datetime.datetime.now()
+    existing = glob.glob(os.path.join(output_path(""), "*_Fundamental_Screen.csv"))
+    if existing:
+        latest_file = max(existing)
+        try:
+            mtime = datetime.datetime.fromtimestamp(os.path.getmtime(latest_file))
+            age_days = (now - mtime).days
+            if age_days < FUNDAMENTAL_SKIP_DAYS:
+                print(
+                    f"[skip] Fundamental screen already run {age_days}d ago "
+                    f"({os.path.basename(latest_file)}). "
+                    f"Skipping to avoid unnecessary Yahoo Finance calls. "
+                    f"Use --mode fundamental after {FUNDAMENTAL_SKIP_DAYS} days, "
+                    f"or delete/rename the existing report to force a re-run."
+                )
+                return
+        except (OSError, ValueError):
+            pass  # If we can't read the mtime, proceed with the run.
+
     ticker_file = sys.argv[1] if len(sys.argv) > 1 else "tickers.txt"
     if not os.path.exists(ticker_file):
         print(f"{ticker_file} not found.")

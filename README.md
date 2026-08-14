@@ -6,185 +6,209 @@ A modular NSE (Indian equities) trading analytics platform. Pulls price and fund
 
 ---
 
-## Current capabilities
-
-- Incremental per-ticker price caching with `data/strategy_db/db_status.json` and atomic CSV writes
-- Robust Yahoo Finance fetch helpers for batch/single symbol history normalization and flat DataFrame output
-- Persistent per-ticker fundamental caching in Parquet format under `data/fundamental_cache/`
-- Shared indicator library for EMA, SMA, RSI, ADX, zigzag pivots, weekly trend, Dow confirmations, and swing scoring
-- Central orchestration with `scripts/run_all.py`
-- Package-style imports from `src/` without `sys.path` hacks
-- Streamlit dashboard support in `src/ui/dashboard.py`
-
----
-
-## Dependencies
+## 📦 Package Metadata
 
 The package metadata in `pyproject.toml` defines runtime requirements:
 
-- `yfinance==0.2.66`
-- `pandas==2.3.3`
-- `numpy==2.3.5`
-- `plotly==6.5.0`
-- `openpyxl==3.1.5`
-- `xlsxwriter==3.2.9`
-- `streamlit>=1.39,<2.0`
-- `pyarrow>=15.0.0`
+| Dependency | Version |
+|---|---|
+| `yfinance` | `0.2.66` |
+| `pandas` | `2.3.3` |
+| `numpy` | `2.3.5` |
+| `plotly` | `6.5.0` |
+| `openpyxl` | `3.1.5` |
+| `xlsxwriter` | `3.2.9` |
+| `streamlit` | `>=1.39,<2.0` |
+| `pyarrow` | `>=15.0.0` |
 
-> Note: this `numpy` pin may conflict with older local packages such as `numba`, `scipy`, or `vectorbt`.
-
----
-
-## Implementation highlights
-
-- `src/core/database_manager.py`
-  - per-ticker CSV cache and JSON manifest (`db_status.json`)
-  - atomic writes for cache and manifest updates
-  - incremental refresh support per ticker
-  - **end-exclusive fix**: yfinance's `history(start=, end=)` treats `end` as exclusive, so incremental fetches pass `end = today + 1 day` to include today's bar
-
-- `src/core/yfinance_utilsR.py`
-  - batch symbol detection via strict type checking (list/tuple/set) plus comma/space heuristics
-  - **MultiIndex preservation for batch downloads** — keeps the `(Price, Ticker)` index so callers can do `df["Close"][ticker]`; single-ticker results are flattened to a flat `DatetimeIndex` DataFrame
-  - `None`/empty-safe normalization (delisted symbols return an empty DataFrame instead of crashing)
-  - `auto_adjust`/`actions`/`adj` are forwarded to `Ticker.history()` (only `group_by` is stripped as batch-only)
-  - guarded fetch retries with exponential backoff and timeout support
-  - `safe_fetch_ticker_financials` uses the shared logger, guards `None` returns, and falls back to quarterly statements
-
-- `src/scanners/fundamental_scanner.py`
-  - per-symbol Parquet cache for `info`, `financials`, `balance_sheet`, and `cashflow`
-  - cache validation before reuse to reduce repeated API calls
-
-- `src/core/indicators.py`
-  - corrected zigzag pivot initialization and pivot detection logic
-  - `compute_swing_score()` avoids sentinel fallback values and returns NaN-safe scores
-
-- `scripts/run_all.py`
-  - central orchestrator for scanner stages and report generation
-  - replaces legacy command wrappers with package imports
-
-- `src/core/logging_helper.py`
-  - shared logger configuration for consistent runtime diagnostics
+> **Note:** this `numpy` pin may conflict with older local packages such as `numba`, `scipy`, or `vectorbt`.
 
 ---
 
-## Architecture
+## ✨ Features
 
-```
-                 ┌─────────────────────────────────────────────┐
-                 │  tickers.txt  (master list, ~2,400 NSE .NS) │
-                 └────────────────┬────────────────────────────┘
-                                  │
-                ┌─────────────────▼──────────────────────┐
-                │     scripts/run_all.py  (orchestrator)  │
-                │     --mode full | swing | ema |        │
-                │     advanced | fundamental | sector |  │
-                │     master                              │
-                └─────────────────┬──────────────────────┘
-                                  │  runs each as a subprocess
-        ┌────────────┬────────────┼────────────┬───────────────┐
-        ▼            ▼            ▼            ▼               ▼
-  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌────────────────┐
-  │ Advanced │ │  Swing   │ │   EMA    │ │   Funda  │ │     Sector     │
-  │  Swing   │ │ Scanner  │ │ Cross    │ │ -mentals │ │   Rotation     │
-  │ Scanner  │ │ Scanner  │ │ Scanner  │ │ Scanner  │ │    Scanner     │
-  └────┬─────┘ └────┬─────┘ └────┬─────┘ └────┬─────┘ └────────┬───────┘
-       │            │            │            │                │
-       │            │            │            │                │
-       ▼            ▼            ▼            ▼                ▼
-  ┌─────────────────────────────────────────────────────────────────┐
-  │                       Outputs/ (dated)                          │
-  │   swing_trading_results_YYYY-MM-DD.{csv,html}                   │
-  │   EMA_Crossover_Results_YYYY-MM-DD.xlsx                         │
-  │   Strategy_Screen_Results_YYYY-MM-DD.xlsx                       │
-  │   YYYY-MM-DD_Fundamental_Screen.csv                             │
-  │   sector_rotation_report_YYYY-MM-DD.html                        │
-  │   sector_rotation_stocks_YYYY-MM-DD.xlsx                        │
-  │   master_screen_YYYY-MM-DD.csv                                 │
-  └─────────────────────────────────────────────────────────────────┘
-                                  │
-                                  ▼
-                ┌─────────────────────────────────────┐
-                │       src/analytics/master_screen   │
-                │   joins swing + fundamentals +      │
-                │   sector quadrant, ranks 0-100      │
-                └──────────────────┬──────────────────┘
-                                   │
-                                   ▼
-                ┌─────────────────────────────────────┐
-                │       src/ui/dashboard.py           │
-                │   7-page Streamlit dashboard        │
-                │   - Overview                        │
-                │   - Today's Swing Watchlist         │
-                │   - Master Screen                   │
-                │   - Sector Rotation                 │
-                │   - Fundamentals                    │
-                │   - Advanced Strategies             │
-                │   - Historical Browser              │
-                └─────────────────────────────────────┘
-
-   Shared infrastructure used by every scanner (one source of truth):
-
-   ┌──────────────────────────┐  ┌──────────────────────────┐  ┌────────────────────────────────┐
-   │   src/core/config.py     │  │  src/core/indicators.py  │  │ src/core/database_manager.py   │
-   │   shared paths, ticker   │  │  EMA, SMA, RSI, ADX,     │  │ per-ticker CSV cache,          │
-   │   universe, constants    │  │  zigzag, weekly trend,   │  │ manifest state, atomic writes, │
-   │                          │  │  Dow uptrend,            │  │ incremental refresh             │
-   │                          │  │  compute_swing_score     │  │                                │
-   └──────────────────────────┘  └──────────────────────────┘  └────────────────────────────────┘
-```
+| Feature | Description |
+|---|---|
+| **Incremental per-ticker price caching** | `data/strategy_db/db_status.json` and atomic CSV writes; each ticker fetched at most once per calendar day |
+| **Robust Yahoo Finance fetch helpers** | Batch/single symbol history normalization, flat DataFrame output, `None`/empty-safe normalization |
+| **Persistent per-ticker fundamental caching** | Parquet format under `data/fundamental_cache/`; cache validation before reuse |
+| **Shared indicator library** | EMA, SMA, RSI, ADX, zigzag pivots, weekly trend, Dow confirmations, swing scoring |
+| **Central orchestration** | `scripts/run_all.py` — runs each scanner as an isolated subprocess |
+| **Package-style imports** | `src.*` imports work without `sys.path` hacks |
+| **Streamlit dashboard** | 7-page explorer over dated outputs in `Outputs/` |
 
 ---
 
-## Project layout
+## 🏗️ Architecture
 
+```mermaid
+flowchart TB
+    %% Ticker Universe
+    subgraph Ticker Universe
+        TICKERS[tickers.txt<br/>~2,400 NSE .NS]
+    end
+
+    %% Orchestrator
+    subgraph Orchestrator [scripts/run_all.py]
+        direction LR
+        FULL[--mode full<br/>all scanners + master]
+        TECH[--mode technical<br/>integrated technical scan]
+        FUND[--mode fundamental<br/>Piotroski / Magic Formula]
+        SECT[--mode sector<br/>RRG sector rotation]
+        MASTER[--mode master<br/>cross-strategy join]
+        ALIAS[aliases: swing, advanced, ema]
+    end
+
+    %% Scanners (run as subprocesses)
+    subgraph Scanners
+        direction LR
+        ADV[advanced_swing_scanner.py<br/>4 strategies: Volume Breakout, Pullback, MA Crossover, 50 EMA Surge]
+        SWING[swing_scanner.py<br/>Dow pivots / ADX / RSI / SwingScore → CSV+HTML]
+        EMA[ema_crossover_scanner.py<br/>EMA(9)/EMA(20) cross + Vol + RSI → XLSX]
+        FUNDA[fundamental_scanner.py<br/>Piotroski, Magic Formula, Graham, PEG, growth → CSV]
+        SECTR[sector_rotation.py<br/>RRG quadrants → HTML + XLSX]
+    end
+
+    %% Shared Cache
+    subgraph Shared Cache [data/strategy_db/]
+        direction LR
+        STOCKDB[StockDatabase<br/>per-ticker CSV cache<br/>db_status.json manifest]
+    end
+
+    %% Outputs
+    subgraph Outputs [Outputs/ (dated reports)]
+        direction LR
+        SWING_CSV[swing_trading_results_YYYY-MM-DD.csv]
+        SWING_HTML[swing_trading_results_YYYY-MM-DD.html]
+        EMA_XLSX[EMA_Crossover_Results_YYYY-MM-DD.xlsx]
+        TECH_XLSX[Strategy_Screen_Results_YYYY-MM-DD.xlsx<br/>(4 strategy sheets)]
+        FUND_CSV[YYYY-MM-DD_Fundamental_Screen.csv]
+        SECT_HTML[sector_rotation_report_YYYY-MM-DD.html]
+        SECT_XLSX[sector_rotation_stocks_YYYY-MM-DD.xlsx]
+        MASTER_CSV[master_screen_YYYY-MM-DD.csv]
+    end
+
+    %% Master Screen Analytics
+    subgraph Analytics [src/analytics/master_screen.py]
+        direction LR
+        MS[master_screen.py<br/>joins swing + fundamental + sector,<br/>computes 0-100 master score]
+    end
+
+    %% Dashboard
+    subgraph Dashboard [src/ui/dashboard.py]
+        direction LR
+        DASH[Streamlit dashboard<br/>7 pages: Overview, Swing Watchlist,<br/>Master Screen, Sector, Fundamentals,<br/>Advanced Strategies, Historical Browser]
+    end
+
+    %% Connections
+    TICKERS -->|loads tickers| FULL
+    TICKERS -->|loads tickers| TECH
+    TICKERS -->|loads tickers| FUND
+    TICKERS -->|loads tickers| SECT
+    TICKERS -->|loads tickers| MASTER
+
+    FULL -->|subprocess| ADV
+    FULL -->|subprocess| SWING
+    FULL -->|subprocess| EMA
+    FULL -->|subprocess| FUNDA
+    FULL -->|subprocess| SECTR
+
+    TECH -->|subprocess| ADV
+    TECH -->|reuses cache| SWING
+    TECH -->|reuses cache| EMA
+
+    FUNDA -->|subprocess| FUNDA
+    SECTR -->|subprocess| SECTR
+
+    ADV -->|reads from| STOCKDB
+    SWING -->|reads from| STOCKDB
+    EMA -->|reads from| STOCKDB
+    FUNDA -->|reads from| data/fundamental_cache/
+    SECTR -->|reads from| data/sector_db/
+
+    STOCKDB -->|price data| ADV
+    STOCKDB -->|price data| SWING
+    STOCKDB -->|price data| EMA
+
+    ADV -->|writes| TECH_XLSX
+    SWING -->|writes| SWING_CSV & SWING_HTML
+    EMA -->|writes| EMA_XLSX
+    FUNDA -->|writes| FUND_CSV
+    SECTR -->|writes| SECT_HTML & SECT_XLSX
+
+    MS -->|reads| SWING_CSV
+    MS -->|reads| FUND_CSV
+    MS -->|reads| SECT_XLSX
+    MS -->|writes| MASTER_CSV
+
+    DASH -->|reads latest| SWING_CSV
+    DASH -->|reads latest| TECH_XLSX
+    DASH -->|reads latest| FUND_CSV
+    DASH -->|reads latest| SECT_HTML
+    DASH -->|reads latest| SECT_XLSX
+    DASH -->|reads latest| MASTER_CSV
 ```
+
+### Scanner Frequency Standards
+
+| Scanner | Underlying Data Change Frequency | Recommended Skip Window | Rationale |
+|---|---|---|---|
+| **Technical (integrated)** | Price/volume — daily | N/A (no skip) | Daily signals; cache fetches once per day |
+| **Fundamental** | Quarterly financials (10-Q/10-K) | **30 days** (monthly rebalance) | Data changes at most 4×/year; monthly rebalance is the quant industry standard |
+| **Sector rotation** | Weekly closes (RRG methodology) | **7 days** (weekly) | RRG RS-Ratio/RS-Momentum is inherently a weekly signal |
+
+---
+
+## 📁 Project Layout
+
+```text
 F:\Trading\TradePulse\
-├── src\
-│   ├── core\
-│   │   ├── config.py            shared paths, ticker universe, constants
-│   │   ├── logging_helper.py    centralized logger configuration
-│   │   ├── outputs_helper.py    routes reports to Outputs/
-│   │   ├── database_manager.py  per-ticker CSV cache + manifest state
-│   │   ├── yfinance_utilsR.py   normalized Yahoo Finance history + fundamentals helpers
-│   │   ├── indicators.py        EMA / SMA / RSI / ADX / zigzag / weekly trend / Dow / SwingScore
-│   │   └── ssl_setup.py         optional SSL transport setup for data fetches
-│   ├── scanners\
-│   │   ├── swing_scanner.py             Dow pivots + ADX + RSI + volume + SwingScore → CSV+HTML
-│   │   ├── ema_crossover_scanner.py     Fresh EMA(9)/EMA(20) cross + Vol + RSI → XLSX
-│   │   ├── advanced_swing_scanner.py    4 strategies in one Excel (Volume Breakout, Pullback, MA Cross, 50EMA Surge)
+├── src/
+│   ├── core/
+│   │   ├── config.py                shared paths, ticker universe, constants
+│   │   ├── logging_helper.py        centralized logger configuration
+│   │   ├── outputs_helper.py        routes reports to Outputs/
+│   │   ├── database_manager.py      per-ticker CSV cache + manifest state
+│   │   ├── yfinance_utilsR.py       normalized Yahoo Finance history + fundamentals helpers
+│   │   ├── indicators.py            EMA / SMA / RSI / ADX / zigzag / weekly trend / Dow / SwingScore
+│   │   └── ssl_setup.py             optional SSL transport setup for data fetches
+│   ├── scanners/
+│   │   ├── swing_scanner.py         Dow pivots + ADX + RSI + volume + SwingScore → CSV+HTML
+│   │   ├── ema_crossover_scanner.py Fresh EMA(9)/EMA(20) cross + Vol + RSI → XLSX
+│   │   ├── advanced_swing_scanner.py 4 strategies in one Excel (Volume Breakout, Pullback, MA Cross, 50EMA Surge)
 │   │   ├── fundamental_scanner.py       Piotroski F-Score, Magic Formula, Graham, PEG, growth → CSV
 │   │   ├── sector_rotation.py           RRG quadrants (sectors + per stock) → HTML + XLSX
 │   │   └── __init__.py
-│   ├── analytics\
+│   ├── analytics/
 │   │   └── master_screen.py             Cross-strategy join + 0-100 master score → CSV
-│   └── ui\
+│   └── ui/
 │       └── dashboard.py                 Streamlit dashboard
-├── scripts\
-│   ├── run_all.py                       Orchestrator (replaces 3 separate .bat calls)
+├── scripts/
+│   ├── run_all.py                       Orchestrator (replaces .bat wrappers)
 │   ├── force_update_db.py               Force refresh local CSV cache
 │   ├── check_yfinance_data.py           Diagnostic: inspect yfinance fields
 │   ├── test_sectors.py                  Diagnostic: confirm sector ticker availability
 │   └── __init__.py
-├── data\                               (gitignored — auto-populated)
-│   ├── strategy_db\                     per-ticker daily CSV cache
-│   ├── fundamental_cache\               per-ticker fundamental cache
-│   └── sector_db\                       sector index cache
-├── Outputs\                            (gitignored — dated reports land here)
-├── tickers.txt                          master ticker list
-├── requirements.txt                     runtime dependencies
+├── data/                                (gitignored — auto-populated)
+│   ├── strategy_db/                     per-ticker daily CSV cache
+│   ├── fundamental_cache/               per-ticker fundamental cache
+│   └── sector_db/                       sector index cache
+├── Outputs/                             (gitignored — dated reports land here)
+├── tickers.txt                           master ticker list
+├── requirements.txt                      runtime dependencies
 ├── pyproject.toml                      editable packaging metadata
 ├── .env.example                         environment variable template
 ├── .gitignore
 ├── TradePulse.code-workspace
-├── Run_Swing_Scanner.bat                → orchestrator --mode swing
-├── Run_Advanced_Swing_Scanner.bat       → orchestrator --mode advanced
-└── Run_App_Dashboard.bat                → streamlit run src/ui/dashboard.py
+├── Run_Technical_Scanner.bat       → orchestrator --mode technical
+├── Run_Fundamental_Scanner.bat   → orchestrator --mode fundamental
+├── Run_Sector_Rotation.bat       → orchestrator --mode sector
+└── Run_App_Dashboard.bat           → streamlit run src/ui/dashboard.py
 ```
 
 ---
 
-## Installation
+## 🛠️ Installation
 
 ```bash
 # 1. Create & activate a virtual environment (if you don't already have .venv)
@@ -195,36 +219,40 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # 3. (Optional) Configure environment overrides
-copy .env.example .env         # Windows
+copy .env.example .env          # Windows
 # cp .env.example .env         # macOS / Linux
 ```
 
-> The project ships with a populated `data/strategy_db/` cache (2,368 tickers) so the first scanner run after install can analyze the universe without re-fetching anything.
+> The project ships with a populated `data/strategy_db/` cache (~2,368 tickers) so the first scanner run after install can analyze the universe without re-fetching anything.
 
 ---
 
-## Daily workflow
+## 🚀 Daily Workflow
 
 ```bash
 # Run everything (refresh cache + all scanners + master screen)
 python scripts/run_all.py --mode full
 
-# Just one stage
-python scripts/run_all.py --mode swing
-python scripts/run_all.py --mode master
+# Or run individual stages:
+python scripts/run_all.py --mode technical    # integrated technical scan (daily)
+python scripts/run_all.py --mode fundamental  # fundamental scan (monthly, skips if < 30 days)
+python scripts/run_all.py --mode sector       # sector rotation (weekly, skips if < 7 days)
+python scripts/run_all.py --mode master       # cross-strategy master screen
 
 # Open the dashboard
 streamlit run src/ui/dashboard.py
 ```
 
 Or double-click the launchers:
-- `Run_Swing_Scanner.bat` → swing scanner only
-- `Run_Advanced_Swing_Scanner.bat` → 4-strategy Excel
+
+- `Run_Technical_Scanner.bat` → integrated technical scanner only
+- `Run_Fundamental_Scanner.bat` → fundamental scanner only
+- `Run_Sector_Rotation.bat` → sector rotation scanner only
 - `Run_App_Dashboard.bat` → Streamlit dashboard
 
 ---
 
-## How the swing score works
+## 📊 How the Swing Score Works
 
 `src/core/indicators.py:compute_swing_score(row)` produces a 0-100 score and a hard gate:
 
@@ -235,19 +263,19 @@ Or double-click the launchers:
 | **Volume** | 25% | ≥1.2× average = breakout confirmation; ≥2× = strong surge |
 | **S/R proximity** | 20% | Price near swing low (entry zone) + ≥15% upside to swing high (≥1:3 R:R) |
 
-The **Gate** flag requires all four: weekly uptrend, RSI in 45-75, ADX in 20-60, volume ≥1.2×, price ≤ swing_low × 1.07, and ≥12% upside. Only ticker rows where `Gate = True` should be considered for action.
+**The Gate flag** requires all four: weekly uptrend, RSI in 45-75, ADX in 20-60, volume ≥1.2×, price ≤ swing_low × 1.07, and ≥12% upside. Only ticker rows where `Gate = True` should be considered for action.
 
 The **Master Screen** adds two more lenses on top: Piotroski F-Score ≥ 7 (quality), and a Leading/Improving sector quadrant (relative strength).
 
 ---
 
-## Environment variables
+## ⚙️ Environment Variables
 
 All optional — see `.env.example` for documentation. Yahoo Finance needs no API key today; the `.env.example` file documents the hooks for future paid data providers (Alpha Vantage, Polygon, etc.).
 
 ---
 
-## Data directories
+## 📁 Data Directories
 
 | Directory | Source | Purpose |
 |---|---|---|
@@ -260,23 +288,23 @@ These are gitignored. Delete them to force a full re-fetch.
 
 ---
 
-## Sibling projects
+## 👥 Sibling Projects
 
 This project used to share a workspace with three siblings. After the August 2026 rename, the layout is:
 
-```
+```text
 F:\Trading\
-├── TradePulse\        ← this project (was F:\MyScreen\)
-├── ShortTermInv\      ← separate Streamlit-based analysis project
-├── ReturnCalculator\  ← separate Flask return-calc utility
+├── TradePulse/        ← this project (was F:\MyScreen/)
+├── ShortTermInv/      ← separate Streamlit-based analysis project
+├── ReturnCalculator/  ← separate Flask return-calc utility
 └── README.md          ← workspace overview
 ```
 
-`ShortTermInv\` and `ReturnCalculator\` are independent codebases with their own setups. `Backtesting\` (planned follow-up work) lives inside this project at `src/backtesting/` when you start it.
+`ShortTermInv/` and `ReturnCalculator/` are independent codebases with their own setups. `Backtesting/` (planned follow-up work) lives inside this project at `src/backtesting/` when you start it.
 
 ---
 
-## Next steps (planned)
+## 📅 Next Steps (Planned)
 
 - **Backtesting framework** — measure historical hit rate of the SwingScore + Master Gate model
 - **Scheduled refresh** — Task Scheduler entrypoint to run `scripts/run_all.py --mode full` nightly
@@ -284,6 +312,6 @@ F:\Trading\
 
 ---
 
-## License
+## 📄 License
 
 Personal use.

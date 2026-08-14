@@ -1,14 +1,20 @@
-"""Multi-strategy swing scanner.
+"""Integrated technical scanner.
 
-Runs four strategies on every ticker in tickers.txt and writes a single
-Excel with one sheet per strategy:
-    1. Volume Breakout
-    2. Pullback (Strong Uptrend Momentum)
-    3. MA Crossover (10/20/50/200 EMA)
-    4. 50 EMA Surge
+Runs the full technical analysis suite on every ticker in tickers.txt in a
+single pass over the shared StockDatabase cache (price data fetched at most
+once per day):
 
-Uses the shared StockDatabase cache so price data is fetched at most
-once per day.
+    Advanced strategies (one Excel, one sheet per strategy):
+        1. Volume Breakout
+        2. Pullback (Strong Uptrend Momentum)
+        3. MA Crossover (10/20/50/200 EMA)
+        4. 50 EMA Surge
+
+    Swing scanner (Dow pivots / ADX / RSI / SwingScore)  -> CSV + HTML
+    EMA crossover (EMA 9/20)                              -> XLSX
+
+All three report formats are produced so downstream consumers
+(master_screen, dashboard) keep working unchanged.
 """
 
 import os
@@ -20,6 +26,12 @@ from src.core.config import load_tickers
 from src.core.database_manager import StockDatabase
 from src.core.indicators import calculate_ema, calculate_rsi
 from src.core.outputs_helper import output_path
+
+# Reuse the swing and EMA analyses so there is a single source of truth.
+from src.scanners.ema_crossover_scanner import analyze_stock as ema_analyze_stock
+from src.scanners.ema_crossover_scanner import write_ema_report
+from src.scanners.swing_scanner import analyze_stock as swing_analyze_stock
+from src.scanners.swing_scanner import write_swing_report
 
 
 # --- Indicator wrappers used by individual strategies ---
@@ -252,7 +264,7 @@ def strategy_four_50ema(df, ticker):
 # --- Main driver ---
 
 def main():
-    print("--- Advanced Swing Strategy Scanner ---")
+    print("--- Integrated Technical Scanner (Advanced + Swing + EMA) ---")
 
     db = StockDatabase()
 
@@ -267,6 +279,7 @@ def main():
     with open(ticker_file, "r", encoding="utf-8") as f:
         tickers = [line.strip() for line in f if line.strip()]
 
+    # Refresh the shared price cache once; all three analyses read from it.
     db.update_database(tickers)
 
     print(f"\nScanning {len(tickers)} stocks...")
@@ -277,6 +290,8 @@ def main():
         "MA Crossover": [],
         "50 EMA Surge": [],
     }
+    swing_results = []
+    ema_results = []
 
     for i, ticker in enumerate(tickers):
         print(f"Analyzing {ticker}...", end="\r")
@@ -284,6 +299,7 @@ def main():
         if df is None or df.empty:
             continue
 
+        # Advanced strategies (4 sheets in one Excel)
         r1 = strategy_one_volume(df, ticker)
         if r1: results["Vol Breakout"].append(r1)
         r2 = strategy_two_pullback(df, ticker)
@@ -293,8 +309,19 @@ def main():
         r4 = strategy_four_50ema(df, ticker)
         if r4: results["50 EMA Surge"].append(r4)
 
-    print("\nScan Complete. Generating Report...")
+        # Swing scanner (CSV + HTML for master_screen / dashboard)
+        swing_res = swing_analyze_stock(ticker)
+        if swing_res:
+            swing_results.append(swing_res)
 
+        # EMA crossover (XLSX for dashboard)
+        ema_res = ema_analyze_stock(ticker)
+        if ema_res:
+            ema_results.append(ema_res)
+
+    print("\nScan Complete. Generating Reports...")
+
+    # Report 1: Advanced strategies Excel (4 sheets)
     today_str = pd.Timestamp.now().strftime("%Y-%m-%d")
     output_file = output_path(f"Strategy_Screen_Results_{today_str}.xlsx")
 
@@ -313,6 +340,12 @@ def main():
         print(f"Results saved to {output_file}")
     except Exception as e:
         print(f"Error saving Excel: {e}")
+
+    # Report 2: Swing scanner CSV + HTML
+    write_swing_report(swing_results)
+
+    # Report 3: EMA crossover XLSX
+    write_ema_report(pd.DataFrame(ema_results))
 
 
 if __name__ == "__main__":

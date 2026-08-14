@@ -56,7 +56,7 @@ def _load_fundamental():
 
 def _load_sector_rotation():
     """Load the most recent sector_rotation_stocks.xlsx (All Stocks sheet)."""
-    path = _latest(os.path.join(output_path(""), "sector_rotation_stocks.xlsx"))
+    path = _latest(os.path.join(output_path(""), "sector_rotation_stocks_*.xlsx"))
     if not path:
         return None
     try:

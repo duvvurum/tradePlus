@@ -1,12 +1,16 @@
 """Single entrypoint for running the TradePulse pipeline.
 
 Usage (run from project root):
+    python scripts/run_all.py --mode technical       # integrated technical scanner (daily)
+    python scripts/run_all.py --mode fundamental     # fundamental_scanner (monthly)
+    python scripts/run_all.py --mode sector          # sector_rotation (weekly)
+    python scripts/run_all.py --mode master          # master_screen only (uses latest outputs)
     python scripts/run_all.py --mode full            # all scanners + master screen
-    python scripts/run_all.py --mode swing           # swing_scanner only
-    python scripts/run_all.py --mode advanced        # advanced_swing_scanner only
-    python scripts/run_all.py --mode fundamental     # fundamental_scanner only
-    python scripts/run_all.py --mode sector          # sector_rotation only
-    python scripts/run_all.py --mode master          # master_screen only (uses today's outputs)
+
+Backward-compatible aliases (point to the integrated technical scanner):
+    python scripts/run_all.py --mode swing           # -> technical
+    python scripts/run_all.py --mode advanced        # -> technical
+    python scripts/run_all.py --mode ema             # -> technical
 
 Each scanner is invoked in a subprocess so a crash in one doesn't take
 down the others. The script ensures sys.path includes the project root
@@ -38,15 +42,22 @@ except ImportError:
 
 PIPELINE = [
     # (mode flag, friendly name, python module path under src/)
-    ("advanced",    "Advanced Swing",      "src.scanners.advanced_swing_scanner"),
-    ("swing",       "Swing Scanner",       "src.scanners.swing_scanner"),
-    ("ema",         "EMA Crossover",       "src.scanners.ema_crossover_scanner"),
+    ("technical",   "Technical Scan",      "src.scanners.advanced_swing_scanner"),
     ("fundamental", "Fundamental Scan",    "src.scanners.fundamental_scanner"),
     ("sector",      "Sector Rotation",     "src.scanners.sector_rotation"),
     ("master",      "Master Screen",       "src.analytics.master_screen"),
 ]
 
+# Backward-compatible aliases that point to the integrated technical scanner.
+ALIASES = {
+    "advanced": "technical",
+    "swing": "technical",
+    "ema": "technical",
+}
+
 MODES = {flag: (name, module) for flag, name, module in PIPELINE}
+for alias, target in ALIASES.items():
+    MODES[alias] = MODES[target]
 
 
 def _run(name, module):
