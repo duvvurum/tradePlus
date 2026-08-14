@@ -5,8 +5,12 @@ Nifty 50, plus the same quadrant for every ticker in tickers.txt.
 Outputs:
     - HTML report with two charts (RRG scatter + weekly performance)
     - Excel workbook with one sheet per RRG quadrant for stocks
+
+The RRG methodology is inherently weekly, so this scanner skips itself
+if a report was already generated within the last 7 days.
 """
 
+import glob
 import os
 from datetime import datetime, timedelta
 
@@ -34,6 +38,9 @@ install_certificate_authority()
 LOOKBACK_WEEKS = DEFAULT_LOOKBACK_WEEKS
 RRG_WINDOW = DEFAULT_RRG_WINDOW
 MOMENTUM_WINDOW = DEFAULT_RRG_MOMENTUM_WINDOW
+
+# RRG-style sector rotation is inherently a weekly signal.
+SECTOR_SKIP_DAYS = 7
 
 
 def fetch_data(tickers):
@@ -228,6 +235,27 @@ def generate_excel_report(stock_results):
 
 
 def main():
+    # Skip if a sector rotation report was already generated recently (the
+    # RRG methodology is inherently a weekly signal).
+    now = datetime.now()
+    existing = glob.glob(os.path.join(output_path(""), "sector_rotation_report_*.html"))
+    if existing:
+        latest_file = max(existing)
+        try:
+            mtime = datetime.fromtimestamp(os.path.getmtime(latest_file))
+            age_days = (now - mtime).days
+            if age_days < SECTOR_SKIP_DAYS:
+                print(
+                    f"[skip] Sector rotation already run {age_days}d ago "
+                    f"({os.path.basename(latest_file)}). "
+                    f"Skipping to avoid unnecessary Yahoo Finance calls. "
+                    f"Use --mode sector after {SECTOR_SKIP_DAYS} days, "
+                    f"or delete/rename the existing report to force a re-run."
+                )
+                return
+        except (OSError, ValueError):
+            pass  # If we can't read the mtime, proceed with the run.
+
     sector_tickers = [BENCHMARK] + list(SECTORS.values())
     sector_closes = fetch_data(sector_tickers)
     if sector_closes.empty:

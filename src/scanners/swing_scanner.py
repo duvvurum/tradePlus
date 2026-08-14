@@ -180,29 +180,13 @@ def analyze_stock(ticker):
         return None
 
 
-def main():
-    ticker_file = TICKERS_FILE
-    if len(sys.argv) > 1:
-        ticker_file = sys.argv[1]
+def write_swing_report(results):
+    """Sort, print, and persist the swing scanner results.
 
-    if not os.path.exists(ticker_file):
-        print(f"Error: ticker list not found at {ticker_file}.")
-        return
-
-    with open(ticker_file, "r", encoding="utf-8") as f:
-        tickers = [line.strip() for line in f if line.strip()]
-
-    print(f"Analyzing {len(tickers)} stocks...")
-    results = []
-
-    for ticker in tickers:
-        print(f"Scanning {ticker}...", end="\r")
-        res = analyze_stock(ticker)
-        if res:
-            results.append(res)
-
-    print("\nAnalysis Complete.")
-
+    Produces the dated CSV + HTML report in Outputs/. Accepts the list of
+    result dicts from ``analyze_stock`` so callers (e.g. the integrated
+    technical scanner) can reuse the exact same report format.
+    """
     if not results:
         print("No data could be fetched.")
         return
@@ -280,6 +264,31 @@ def main():
         f.write(full_html)
 
     print(f"Saved HTML report to {html_file}")
+
+
+def main():
+    ticker_file = TICKERS_FILE
+    if len(sys.argv) > 1:
+        ticker_file = sys.argv[1]
+
+    if not os.path.exists(ticker_file):
+        print(f"Error: ticker list not found at {ticker_file}.")
+        return
+
+    with open(ticker_file, "r", encoding="utf-8") as f:
+        tickers = [line.strip() for line in f if line.strip()]
+
+    print(f"Analyzing {len(tickers)} stocks...")
+    results = []
+
+    for ticker in tickers:
+        print(f"Scanning {ticker}...", end="\r")
+        res = analyze_stock(ticker)
+        if res:
+            results.append(res)
+
+    print("\nAnalysis Complete.")
+    write_swing_report(results)
 
 
 if __name__ == "__main__":

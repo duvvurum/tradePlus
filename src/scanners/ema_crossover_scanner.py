@@ -91,36 +91,18 @@ def analyze_stock(ticker, data_dir=None):
         return None
 
 
-def main():
-    print("--- EMA Crossover Swing Scanner ---")
+def write_ema_report(df_results):
+    """Sort, print, and persist the EMA crossover results.
 
-    ticker_file = "tickers.txt"
-    if len(sys.argv) > 1:
-        ticker_file = sys.argv[1]
-
-    if not os.path.exists(ticker_file):
-        print(f"Error: {ticker_file} not found.")
-        return
-
-    with open(ticker_file, "r", encoding="utf-8") as f:
-        tickers = [line.strip() for line in f if line.strip()]
-
-    print(f"Scanning {len(tickers)} stocks...")
-    results = []
-
-    for i, ticker in enumerate(tickers):
-        print(f"Scanning {ticker}...", end="\r")
-        res = analyze_stock(ticker)
-        if res:
-            results.append(res)
-
-    print("\nScan Complete.")
-
-    if not results:
+    Produces the dated XLSX report in Outputs/. Accepts the DataFrame of
+    results from ``analyze_stock`` so callers (e.g. the integrated
+    technical scanner) can reuse the exact same report format.
+    """
+    if df_results is None or df_results.empty:
         print("No results found.")
         return
 
-    df_results = pd.DataFrame(results)
+    df_results = df_results.copy()
     df_results.sort_values(by=["Recommendation"], ascending=False, inplace=True)
 
     today_str = pd.Timestamp.now().strftime("%Y-%m-%d")
@@ -148,6 +130,33 @@ def main():
         print(f"Error saving Excel: {e}")
         df_results.to_csv(output_path(f"EMA_Crossover_Results_{today_str}.csv"), index=False)
         print("Saved as CSV instead.")
+
+
+def main():
+    print("--- EMA Crossover Swing Scanner ---")
+
+    ticker_file = "tickers.txt"
+    if len(sys.argv) > 1:
+        ticker_file = sys.argv[1]
+
+    if not os.path.exists(ticker_file):
+        print(f"Error: {ticker_file} not found.")
+        return
+
+    with open(ticker_file, "r", encoding="utf-8") as f:
+        tickers = [line.strip() for line in f if line.strip()]
+
+    print(f"Scanning {len(tickers)} stocks...")
+    results = []
+
+    for i, ticker in enumerate(tickers):
+        print(f"Scanning {ticker}...", end="\r")
+        res = analyze_stock(ticker)
+        if res:
+            results.append(res)
+
+    print("\nScan Complete.")
+    write_ema_report(pd.DataFrame(results))
 
 
 if __name__ == "__main__":
